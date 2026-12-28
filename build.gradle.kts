@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "net.aros"
-version = providers.gradleProperty("releaseVersion").getOrElse("1.0.2-beta.2")
+version = providers.gradleProperty("releaseVersion").getOrElse("1.0.3")
 
 repositories {
     mavenCentral()
