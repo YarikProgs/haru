@@ -15,7 +15,8 @@ import java.util.Map;
 
 public class ProgramIO {
     private static final byte[] MAGIC = {(byte) 0x89, 'H', 'A', 'R', 'U', 0x0D, 0x0A, 0x1A};
-    private static final short FORMAT_VERSION = 2;
+    // Version 2 compiled logical expressions with unconditional evaluation of both sides.
+    private static final short FORMAT_VERSION = 3;
 
     public static void exportFile(String source, @NotNull CompiledProgram program, OutputStream stream) throws IOException {
         DataOutputStream dos = new DataOutputStream(stream);

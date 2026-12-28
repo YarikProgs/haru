@@ -146,6 +146,10 @@ public class Compiler implements Expr.Visitor, Stmt.Visitor {
     @Override
     public void visitBinary(Expr.@NotNull Binary expr) {
         visit(expr.lhs());
+        if (expr.op().type() == TokenType.AND || expr.op().type() == TokenType.OR) {
+            compileShortCircuit(expr);
+            return;
+        }
         visit(expr.rhs());
 
         switch (expr.op().type()) {
@@ -171,10 +175,23 @@ public class Compiler implements Expr.Visitor, Stmt.Visitor {
                 emit(Instruction.Equal.INSTANCE);
                 emit(Instruction.Invert.INSTANCE);
             }
-            case AND -> emit(Instruction.And.INSTANCE);
-            case OR -> emit(Instruction.Or.INSTANCE);
             default -> throw new IllegalStateException("Unknown binary operator: " + expr.op().lexeme());
         }
+    }
+
+    private void compileShortCircuit(Expr.Binary expr) {
+        boolean isOr = expr.op().type() == TokenType.OR;
+        // JumpIfFalse consumes the left operand. OR skips the right side on truth.
+        if (isOr) emit(Instruction.Invert.INSTANCE);
+        int skipRight = emitJump(new Instruction.JumpIfFalse(-1));
+        visit(expr.rhs());
+        // Normalize the result to a Haru boolean, even for numbers and references.
+        emit(Instruction.Invert.INSTANCE);
+        emit(Instruction.Invert.INSTANCE);
+        int end = emitJump(new Instruction.Jump(-1));
+        patchJump(skipRight);
+        emit(new Instruction.PushConst(isOr ? Value.TRUE : Value.FALSE));
+        patchJump(end);
     }
 
     @Override

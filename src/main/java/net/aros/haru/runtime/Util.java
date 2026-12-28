@@ -58,8 +58,8 @@ public class Util {
 
     public static Value @NotNull [][] popRev(AbstractDialoguePlayer player, int @NotNull [] argcs) {
         Value[][] args = new Value[argcs.length][];
-        for (int i = 0; i < argcs.length; i++) {
-            args[argcs.length - i - 1] = popRev(player, argcs[i]);
+        for (int i = argcs.length - 1; i >= 0; i--) {
+            args[i] = popRev(player, argcs[i]);
         }
         return args;
     }

@@ -11,7 +11,7 @@ final class NullValue implements Value {
     @Contract("_ -> new")
     @Override
     public @NotNull Value equal(Value other) {
-        return Value.number(this == INSTANCE);
+        return Value.number(other == INSTANCE);
     }
 
     @Contract(pure = true)

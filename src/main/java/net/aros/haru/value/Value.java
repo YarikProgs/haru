@@ -32,7 +32,7 @@ public sealed interface Value permits NullValue, NumberValue, LiteralRefValue, T
     }
 
     default Value or(Value second) {
-        return isFalsey() && isFalsey() ? FALSE : TRUE;
+        return isFalsey() && second.isFalsey() ? FALSE : TRUE;
     }
 
     Value equal(Value other);
