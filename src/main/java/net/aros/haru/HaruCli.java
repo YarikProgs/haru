@@ -1,5 +1,6 @@
 package net.aros.haru;
 
+import com.google.gson.JsonParseException;
 import net.aros.haru.compile.CompiledProgram;
 import net.aros.haru.compile.Instruction;
 import net.aros.haru.compile.io.ProgramIO;
@@ -10,12 +11,14 @@ import net.aros.haru.translation.io.TranslationFileIO;
 import org.jetbrains.annotations.NotNull;
 import picocli.CommandLine;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.concurrent.Callable;
 import java.util.function.UnaryOperator;
 
@@ -24,7 +27,7 @@ import static net.aros.haru.diagnostic.DiagnosticRenderer.render;
 @CommandLine.Command(
         name = "haru",
         mixinStandardHelpOptions = true,
-        version = "haru 1.0.0",
+        versionProvider = HaruCli.Version.class,
         description = "A dialogue-specific programming language",
         sortOptions = false,
         optionListHeading = "%nOptions:%n",
@@ -48,6 +51,17 @@ public class HaruCli implements Callable<Integer> {
 
     @CommandLine.Option(names = {"-f", "--force"}, description = "Always recompile even if fresh binary is present. Default: no")
     private boolean force;
+
+    public static class Version implements CommandLine.IVersionProvider {
+        @Override
+        public String[] getVersion() throws IOException {
+            var properties = new Properties();
+            try (var stream = HaruCli.class.getResourceAsStream("version.properties")) {
+                if (stream != null) properties.load(stream);
+            }
+            return new String[]{"haru " + properties.getProperty("version", "dev")};
+        }
+    }
 
     public static void main(String[] args) {
         System.exit(new CommandLine(new HaruCli()).execute(args));
@@ -79,16 +93,17 @@ public class HaruCli implements Callable<Integer> {
         System.out.println("-----------------------");
     }
 
-    private void export(String source, CompiledProgram program) {
-        try (OutputStream stream = Files.newOutputStream(translationPath)) {
-            TranslationFileIO.exportFile(program.translationFile(), stream);
-        } catch (IOException e) {
-            throw new RuntimeException(e);
+    private void export(String source, CompiledProgram program) throws IOException {
+        // Finish serialization (including size checks) before truncating either output.
+        var binary = new ByteArrayOutputStream();
+        ProgramIO.exportFile(source, program, binary);
+        var translations = new ByteArrayOutputStream();
+        TranslationFileIO.exportFile(program.translationFile(), translations);
+        try (var stream = Files.newOutputStream(translationPath)) {
+            translations.writeTo(stream);
         }
-        try (OutputStream stream = Files.newOutputStream(outputPath)) {
-            ProgramIO.exportFile(source, program, stream);
-        } catch (IOException e) {
-            throw new RuntimeException(e);
+        try (var stream = Files.newOutputStream(outputPath)) {
+            binary.writeTo(stream);
         }
     }
 
@@ -100,7 +115,7 @@ public class HaruCli implements Callable<Integer> {
         return compileFile();
     }
 
-    private int checkPaths() {
+    private int checkPaths() throws IOException {
         if (Files.notExists(path)) {
             System.err.println("File not found: " + path);
             return EX_NOINPUT;
@@ -109,9 +124,26 @@ public class HaruCli implements Callable<Integer> {
             System.err.println("Not a file: " + path);
             return EX_NOINPUT;
         }
-        int ex = checkPath(translationPath, () -> translationPath = makeTranslationPath(path));
-        if (ex != 0) return ex;
-        return checkPath(outputPath, () -> outputPath = makeOutputPath(path));
+        if (translationPath == null) translationPath = makeTranslationPath(path);
+        if (outputPath == null) outputPath = makeOutputPath(path);
+        for (Path output : new Path[]{translationPath, outputPath}) {
+            if (Files.exists(output, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(output)) {
+                System.err.println("Not a file: " + output);
+                return EX_NOINPUT;
+            }
+        }
+        if (sameFile(path, translationPath) || sameFile(path, outputPath) || sameFile(translationPath, outputPath)) {
+            System.err.println("Source, translation and binary paths must be distinct");
+            return EX_NOINPUT;
+        }
+        return 0;
+    }
+
+    private static boolean sameFile(Path a, Path b) throws IOException {
+        if (Files.exists(a) && Files.exists(b)) return Files.isSameFile(a, b);
+        // New outputs may share a parent through different directory aliases.
+        return a.getFileName().equals(b.getFileName())
+                && Files.isSameFile(a.toAbsolutePath().getParent(), b.toAbsolutePath().getParent());
     }
 
     private Path makeTranslationPath(Path path) {
@@ -128,18 +160,6 @@ public class HaruCli implements Callable<Integer> {
                 ? filename + "c"
                 : filename + ".haruc";
         return path.resolveSibling(sibling);
-    }
-
-    private int checkPath(Path dir, Runnable onNull) {
-        if (dir == null) {
-            onNull.run();
-            return 0;
-        }
-        if (Files.exists(dir) && !Files.isRegularFile(dir)) {
-            System.err.println("Not a file: " + dir);
-            return EX_NOINPUT;
-        }
-        return 0;
     }
 
     private int compileFile() throws IOException {
@@ -163,7 +183,7 @@ public class HaruCli implements Callable<Integer> {
         }
     }
 
-    private int compileOrImport(String source, DiagnosticCollector diagnosticCollector) {
+    private int compileOrImport(String source, DiagnosticCollector diagnosticCollector) throws IOException {
         Optional<TranslationFile> translationFile = importTranslationFile();
         Optional<CompiledProgram> compiledProgram = translationFile
                 .flatMap(tf -> importProgram(source, tf, diagnosticCollector))
@@ -190,13 +210,13 @@ public class HaruCli implements Callable<Integer> {
         );
     }
 
-    private Optional<TranslationFile> importTranslationFile() {
-        if (translationPath == null || Files.notExists(translationPath))
+    private Optional<TranslationFile> importTranslationFile() throws IOException {
+        if (Files.notExists(translationPath))
             return Optional.empty();
         try (var stream = Files.newInputStream(translationPath)) {
             return TranslationFileIO.importFile(stream);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
+        } catch (JsonParseException e) {
+            throw new IOException("Invalid translation file " + translationPath + ": " + e.getMessage(), e);
         }
     }
 }

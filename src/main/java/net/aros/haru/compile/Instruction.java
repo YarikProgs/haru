@@ -163,6 +163,17 @@ public sealed interface Instruction {
         }
     }
 
+    record LessEqual() implements Instruction {
+        public static final LessEqual INSTANCE = new LessEqual();
+
+        @Override
+        public void execute(AbstractDialoguePlayer player) {
+            Value second = player.pop();
+            Value first = player.pop();
+            player.push(first.less(second).or(first.equal(second)));
+        }
+    }
+
     record Greater() implements Instruction {
         public static final Greater INSTANCE = new Greater();
 
@@ -171,6 +182,17 @@ public sealed interface Instruction {
             Value second = player.pop();
             Value first = player.pop();
             player.push(first.greater(second));
+        }
+    }
+
+    record GreaterEqual() implements Instruction {
+        public static final GreaterEqual INSTANCE = new GreaterEqual();
+
+        @Override
+        public void execute(AbstractDialoguePlayer player) {
+            Value second = player.pop();
+            Value first = player.pop();
+            player.push(first.greater(second).or(first.equal(second)));
         }
     }
 
@@ -209,7 +231,7 @@ public sealed interface Instruction {
 
     enum Opcode {
         LINE, PARALLEL_LINES, PUSH_CONST, CALL, POP, LOAD, STORE, JUMP, JUMP_IF_FALSE, END,
-        DO_BLOCK, RETURN, NEGATE, INVERT, ADD, MULTIPLY, DIVIDE, LESS, GREATER, EQUAL, AND, OR;
+        DO_BLOCK, RETURN, NEGATE, INVERT, ADD, MULTIPLY, DIVIDE, LESS, GREATER, EQUAL, AND, OR, LESS_EQUAL, GREATER_EQUAL;
 
         public byte id() {
             return (byte) ordinal();

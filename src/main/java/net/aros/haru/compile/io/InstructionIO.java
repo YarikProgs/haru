@@ -10,7 +10,7 @@ import java.io.IOException;
 
 public class InstructionIO {
     public static void writeInstructions(DataOutputStream dos, Instruction[] instructions) throws IOException {
-        dos.writeInt(instructions.length);
+        IOUtil.writeLen(dos, instructions.length);
         for (Instruction instruction : instructions) {
             writeInstruction(dos, instruction);
         }
@@ -32,7 +32,7 @@ public class InstructionIO {
             }
             case Instruction.ParallelLines(int[] argcs) -> {
                 dos.writeByte(Instruction.Opcode.PARALLEL_LINES.id());
-                dos.writeInt(argcs.length);
+                IOUtil.writeLen(dos, argcs.length);
                 for (int argc : argcs) dos.writeInt(argc);
             }
             case Instruction.PushConst(Value constant) -> {
@@ -73,7 +73,9 @@ public class InstructionIO {
             case Instruction.Multiply() -> dos.writeByte(Instruction.Opcode.MULTIPLY.id());
             case Instruction.Divide() -> dos.writeByte(Instruction.Opcode.DIVIDE.id());
             case Instruction.Less() -> dos.writeByte(Instruction.Opcode.LESS.id());
+            case Instruction.LessEqual() -> dos.writeByte(Instruction.Opcode.LESS_EQUAL.id());
             case Instruction.Greater() -> dos.writeByte(Instruction.Opcode.GREATER.id());
+            case Instruction.GreaterEqual() -> dos.writeByte(Instruction.Opcode.GREATER_EQUAL.id());
             case Instruction.Equal() -> dos.writeByte(Instruction.Opcode.EQUAL.id());
             case Instruction.And() -> dos.writeByte(Instruction.Opcode.AND.id());
             case Instruction.Or() -> dos.writeByte(Instruction.Opcode.OR.id());
@@ -101,7 +103,9 @@ public class InstructionIO {
             case MULTIPLY -> Instruction.Multiply.INSTANCE;
             case DIVIDE -> Instruction.Divide.INSTANCE;
             case LESS -> Instruction.Less.INSTANCE;
+            case LESS_EQUAL -> Instruction.LessEqual.INSTANCE;
             case GREATER -> Instruction.Greater.INSTANCE;
+            case GREATER_EQUAL -> Instruction.GreaterEqual.INSTANCE;
             case EQUAL -> Instruction.Equal.INSTANCE;
             case AND -> Instruction.And.INSTANCE;
             case OR -> Instruction.Or.INSTANCE;

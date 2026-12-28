@@ -66,6 +66,15 @@ class DialogueExecutionTest {
         assertArrayEquals(new Value[]{number(7), FALSE, TRUE, TRUE, TRUE, TRUE}, player.line);
     }
 
+    @Test
+    void unorderedComparisonsAreFalseAndEqualBoundsAreInclusive() throws DialogueException {
+        var player = run("""
+                let n = 0 / 0
+                n <= 1, n >= 1, 1 <= n, 1 >= n, 1 <= 1, 1 >= 1, 1 <= 2, 1 >= 2
+                """, Map.of());
+        assertArrayEquals(new Value[]{FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE}, player.line);
+    }
+
     private static Player run(String source, Map<String, HaruFunction> functions) throws DialogueException {
         var diagnostics = new DiagnosticCollector();
         var linked = Haru.compile(source, diagnostics, null, null)

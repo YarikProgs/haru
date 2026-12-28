@@ -7,6 +7,7 @@ import net.aros.haru.ast.Stmt;
 import net.aros.haru.diagnostic.DiagnosticCollector;
 import net.aros.haru.diagnostic.SourceSpan;
 import net.aros.haru.lex.IdentifierCollector;
+import net.aros.haru.lex.IdentifierCollector.Kind;
 import net.aros.haru.lex.Token;
 import net.aros.haru.lex.TokenType;
 import org.jetbrains.annotations.Contract;
@@ -50,14 +51,16 @@ public class Parser {
         if (match(LET)) return declaration();
         if (match(EXPORT)) return export();
         if (match(EXTERN)) return extern();
-        if (match(IDENTIFIER)) {
-            Token ident = previous();
-            if (check(LBRACE)) return new Stmt.NamedBlock(ident, block());
-            if (check(COMMA)) return line(new Expr.Variable(ident));
-            if (match(LPAREN)) return exprStmt(finishCall(ident));
-            return exprStmt(new Expr.Variable(ident));
+        if (check(IDENTIFIER) && tokens.get(current + 1).type() == LBRACE) {
+            Token name = advance();
+            classify(name, Kind.BLOCK);
+            return new Stmt.NamedBlock(name, block());
         }
         return statement();
+    }
+
+    private void classify(Token name, Kind kind) {
+        if (identifierCollector != null) identifierCollector.classify(name.span(), kind);
     }
 
     private Stmt statement() {
@@ -75,6 +78,7 @@ public class Parser {
     private @NotNull Stmt doBlock() {
         Token ident = consume(IDENTIFIER, "Expect names of block after 'do'");
         consume(SEMICOLON, "Expect ';' after block names");
+        classify(ident, Kind.BLOCK);
         return new Stmt.Do(ident);
     }
 
@@ -95,6 +99,7 @@ public class Parser {
         consume(EQUAL, "Expect '=' after expression");
         var expr = expression();
         consume(SEMICOLON, "Expect ';' after expression");
+        classify(name, Kind.EXPORT);
         return new Stmt.Export(export, name, expectLiteral(expr));
     }
 
@@ -119,12 +124,12 @@ public class Parser {
     }
 
     private Stmt.@NotNull Block block() {
-        Token rbrace = consume(LBRACE, "Expect '{'");
+        Token lbrace = consume(LBRACE, "Expect '{'");
         List<Stmt> stmts = new ArrayList<>();
         while (!check(RBRACE) && !isAtEnd()) {
             stmts.add(statement());
         }
-        Token lbrace = consume(RBRACE, "Expect '}'");
+        Token rbrace = consume(RBRACE, "Expect '}'");
         return new Stmt.Block(lbrace, Collections.unmodifiableList(stmts), rbrace);
     }
 
@@ -237,6 +242,7 @@ public class Parser {
 
     @Contract("_ -> new")
     private @NotNull Expr finishCall(Token callee) {
+        classify(callee, Kind.FUNCTION);
         List<Expr> arguments = new ArrayList<>();
         if (!check(RPAREN)) {
             do {

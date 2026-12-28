@@ -227,4 +227,15 @@ public class TranslationMergerTest {
         );
         Assertions.assertTrue(merged.removed().isEmpty());
     }
+
+    @Test
+    void repeatedPhrasesKeepDistinctTranslationsThroughDeletionAndRestoration() {
+        var entries = List.of(entry("Go", Map.of("ru", tr("Иди"))),
+                              entry("Go", Map.of("ru", fuzzy("Идите"))));
+        var deleted = merge(new TranslationFile(entries, List.of()));
+        Assertions.assertEquals(entries, deleted.removed());
+        var restored = merge(deleted, "Go", "Go");
+        Assertions.assertEquals(entries, restored.entries());
+        Assertions.assertTrue(restored.removed().isEmpty());
+    }
 }

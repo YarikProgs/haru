@@ -24,6 +24,7 @@ public class TextParser {
     private final String text;
     private final int line;
     private final int firstColumn;
+    private final int[] sourceOffsets;
     private final Scope root = new Scope();
     private final Deque<OpenTag> openTags = new ArrayDeque<>();
     private int partStart;
@@ -40,6 +41,24 @@ public class TextParser {
         this.text = (String) token.literal();
         this.line = token.span().start().line();
         this.firstColumn = token.span().start().column() + 1;
+        this.sourceOffsets = sourceOffsets(token.lexeme(), text);
+    }
+
+    // The lexer decodes escapes before parsing placeholders. LSP edits still
+    // need offsets in the quoted source, measured in UTF-16 code units.
+    private static int @Nullable [] sourceOffsets(String lexeme, String text) {
+        if (lexeme.length() <= text.length() + 2) return null;
+        int[] offsets = new int[text.length() + 1];
+        int raw = 0;
+        for (int i = 0; i < text.length(); i++) {
+            offsets[i] = raw;
+            if (lexeme.charAt(1 + raw++) == '\\') {
+                char escape = lexeme.charAt(1 + raw);
+                if (escape != '<' && escape != '{') raw++;
+            }
+        }
+        offsets[text.length()] = raw;
+        return offsets;
     }
 
     public @NotNull ParsedText parse() {
@@ -261,7 +280,7 @@ public class TextParser {
     }
 
     private SourcePos posAt(int index) {
-        return new SourcePos(line, firstColumn + index);
+        return new SourcePos(line, firstColumn + (sourceOffsets == null ? index : sourceOffsets[index]));
     }
 
     private SourceSpan spanOf(int from, int to) {

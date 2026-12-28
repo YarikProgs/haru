@@ -30,7 +30,7 @@ public class Lexer {
     }
 
     private static final Set<TokenType> STMT_END_TOKENS = Set.of(
-            IDENTIFIER, NUMBER, STRING, TEXT, NULL, COMMA, RPAREN
+            IDENTIFIER, NUMBER, STRING, TEXT, NULL, TRUE, FALSE, COMMA, RPAREN
     );
 
     private final List<Token> tokens = new ArrayList<>();
@@ -52,10 +52,7 @@ public class Lexer {
             start = current;
             lexToken();
         }
-        if (canInsertSemicolon) {
-            start = current;
-            addToken(SEMICOLON);
-        }
+        if (canInsertSemicolon) insertSemicolon();
         tokens.add(new Token(EOF, SourceSpan.dot(line, column), "", null));
         return tokens;
     }
@@ -105,7 +102,7 @@ public class Lexer {
                     addToken(SLASH);
             }
             case '\n' -> {
-                if (canInsertSemicolon && parenDepth == 0) addToken(SEMICOLON);
+                if (canInsertSemicolon && parenDepth == 0) insertSemicolon();
             }
             case '\'' -> string(true);
             case '"' -> string(false);
@@ -113,6 +110,12 @@ public class Lexer {
             }
             default -> unknownToken();
         }
+    }
+
+    private void insertSemicolon() {
+        var end = tokens.getLast().span().end();
+        tokens.add(new Token(SEMICOLON, new SourceSpan(end, end), "", null));
+        canInsertSemicolon = false;
     }
 
     private void addOtherIfMatch(char c, TokenType thenType, TokenType elseType) {
@@ -177,7 +180,7 @@ public class Lexer {
     private void string(boolean literal) {
         char quote = literal ? '\'' : '"';
         while (peek() != quote && peek() != '\n' && !isAtEnd()) {
-            advance();
+            if (advance() == '\\' && !isAtEnd() && peek() != '\n') advance();
         }
         if (peek() == '\n' || isAtEnd()) {
             int len = current - start;
@@ -193,7 +196,7 @@ public class Lexer {
     private void addString(boolean literal, boolean unterminated) {
         addToken(
                 literal ? STRING : TEXT,
-                unescapeString(source.substring(start + 1, unterminated ? current : current - 1), column - current + start)
+                unescapeString(source.substring(start + 1, unterminated ? current : current - 1), column - current + start + 1)
         );
     }
 

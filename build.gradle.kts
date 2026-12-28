@@ -18,7 +18,7 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
     implementation("info.picocli:picocli:4.7.7")
-    implementation("com.google.code.gson:gson:2.10.1")
+    implementation("com.google.code.gson:gson:2.11.0")
 }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
@@ -47,6 +47,15 @@ publishing {
     }
 }
 
+val haruVersion = version.toString()
+tasks.processResources {
+    inputs.property("haruVersion", haruVersion)
+    filesMatching("net/aros/haru/version.properties") {
+        expand("version" to haruVersion)
+    }
+}
+
 tasks.test {
+    systemProperty("haru.version", haruVersion)
     useJUnitPlatform()
 }

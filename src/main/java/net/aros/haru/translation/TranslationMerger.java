@@ -11,12 +11,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Migrates a translation file to a new version of the source.
@@ -96,11 +94,8 @@ public final class TranslationMerger {
         // but only if it carries translations worth keeping.
         // Old 'removed' comes first, so it keeps its position across compilations.
         List<TextEntry> removed = new ArrayList<>(oldRemoved);
-        Set<ParsedText> removedOriginals = new HashSet<>();
-        for (TextEntry entry : removed) removedOriginals.add(entry.original());
         for (TextEntry entry : oldEntries) {
-            if (entry.translations().isEmpty()) continue;
-            if (removedOriginals.add(entry.original())) removed.add(entry);
+            if (!entry.translations().isEmpty()) removed.add(entry);
         }
         return new TranslationFile(List.copyOf(entries), List.copyOf(removed));
     }

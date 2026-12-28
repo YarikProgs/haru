@@ -3,6 +3,7 @@ package net.aros.haru.compile;
 import net.aros.haru.ast.Expr;
 import net.aros.haru.ast.Program;
 import net.aros.haru.ast.Stmt;
+import net.aros.haru.ast.TextPart;
 import net.aros.haru.diagnostic.DiagnosticCollector;
 import net.aros.haru.diagnostic.SourceSpan;
 import net.aros.haru.lex.Token;
@@ -24,7 +25,8 @@ public class Compiler implements Expr.Visitor, Stmt.Visitor {
     private final Map<String, Integer> functionSlots = new HashMap<>();
     private final List<String> literals = new ArrayList<>();
     private final Map<String, Value> exports = new HashMap<>();
-    private final List<Stmt.NamedBlock> pendingBlocks = new ArrayList<>();
+    private final Map<String, PendingBlock> pendingBlocks = new LinkedHashMap<>();
+    private int visibleSlots = Integer.MAX_VALUE;
     private final Map<String, Integer> blockAddresses = new HashMap<>();
     private final List<DoSite> doSites = new ArrayList<>();
     private final TranslationMerger translationMerger;
@@ -55,20 +57,49 @@ public class Compiler implements Expr.Visitor, Stmt.Visitor {
     }
 
     private void patchBlocksAndDos() {
-        for (Stmt.NamedBlock pendingBlock : pendingBlocks) {
-            blockAddresses.put(pendingBlock.name().lexeme(), instructions.size());
-            compileBlock(pendingBlock.block());
+        var firstCalls = firstCallSlots();
+        pendingBlocks.forEach((name, block) -> {
+            visibleSlots = Math.min(block.slotCount(), firstCalls.getOrDefault(name, slots.size()));
+            blockAddresses.put(name, instructions.size());
+            compileBlock(block.body());
             emit(Instruction.Return.INSTANCE);
-        }
+        });
         for (DoSite site : doSites) {
-            Integer target = blockAddresses.get(site.name().lexeme());
+            Token name = site.call().namedBlock();
+            Integer target = blockAddresses.get(name.lexeme());
             if (target == null) {
-                diagnosticCollector.error("Unknown block: '" + site.name().lexeme() + "'", site.name().span());
+                diagnosticCollector.error("Unknown block: '" + name.lexeme() + "'", name.span());
                 compilationFailed = true;
                 continue;
             }
             instructions.set(site.index(), new Instruction.DoBlock(target));
         }
+    }
+
+    // Top-level calls are in source order. A block and all its callees can only
+    // rely on slots initialized by the first call, even when compiled later.
+    private Map<String, Integer> firstCallSlots() {
+        Map<String, Integer> firstCalls = new HashMap<>();
+        Deque<Stmt> pending = new ArrayDeque<>();
+        for (DoSite site : doSites) {
+            pending.add(site.call());
+            while (!pending.isEmpty()) {
+                switch (pending.removeFirst()) {
+                    case Stmt.Do call -> {
+                        String name = call.namedBlock().lexeme();
+                        var block = pendingBlocks.get(name);
+                        if (block != null && firstCalls.putIfAbsent(name, site.slotCount()) == null)
+                            pending.addAll(block.body().stmts());
+                    }
+                    case Stmt.If branch -> {
+                        pending.addAll(branch.then().stmts());
+                        if (branch.orElse() != null) pending.addAll(branch.orElse().stmts());
+                    }
+                    default -> {}
+                }
+            }
+        }
+        return firstCalls;
     }
 
     private int addTextPart(@NotNull ParsedText text) {
@@ -84,20 +115,32 @@ public class Compiler implements Expr.Visitor, Stmt.Visitor {
         return index;
     }
 
+    private @Nullable Integer resolveVariable(String name, SourceSpan span) {
+        Integer slot = slots.get(name);
+        if (slot != null && slot < visibleSlots) return slot;
+        diagnosticCollector.error("Unknown variable: '" + name + "'", span);
+        compilationFailed = true;
+        return null;
+    }
+
+    private void checkPlaceholders(TextPart part, SourceSpan span) {
+        switch (part) {
+            case TextPart.Placeholder placeholder -> resolveVariable(placeholder.name(), span);
+            case TextPart.BiTag tag -> checkPlaceholders(tag.inner(), span);
+            case TextPart.Parts parts -> parts.parts().forEach(child -> checkPlaceholders(child, span));
+            default -> {}
+        }
+    }
+
     @Override
     public void visitVariable(Expr.@NotNull Variable expr) {
-        Integer slot = slots.get(expr.name().lexeme());
-        if (slot == null) {
-            diagnosticCollector.error("Unknown variable: '" + expr.name().lexeme() + "'", expr.name().span());
-            compilationFailed = true;
-            return;
-        }
-        emit(new Instruction.Load(slot));
+        Integer slot = resolveVariable(expr.name().lexeme(), expr.span());
+        if (slot != null) emit(new Instruction.Load(slot));
     }
 
     @Override
     public void visitLiteral(Expr.@NotNull Literal expr) {
-        emit(new Instruction.PushConst(packValue(expr.value())));
+        emit(new Instruction.PushConst(packValue(expr)));
     }
 
     @Override
@@ -119,18 +162,18 @@ public class Compiler implements Expr.Visitor, Stmt.Visitor {
     @Override
     public void visitNamedBlock(Stmt.@NotNull NamedBlock stmt) {
         String name = stmt.name().lexeme();
-        if (pendingBlocks.stream().anyMatch(b -> b.name().lexeme().equals(name))) {
+        if (pendingBlocks.containsKey(name)) {
             diagnosticCollector.error("Block '" + name + "' already defined", stmt.name().span());
             compilationFailed = true;
             return;
         }
-        pendingBlocks.add(stmt);
+        pendingBlocks.put(name, new PendingBlock(stmt.block(), slots.size()));
     }
 
     @Override
     public void visitDo(Stmt.@NotNull Do stmt) {
         emit(new Instruction.DoBlock(-1));
-        doSites.add(new DoSite(instructions.size() - 1, stmt.namedBlock()));
+        doSites.add(new DoSite(instructions.size() - 1, stmt, slots.size()));
     }
 
     @Override
@@ -161,15 +204,9 @@ public class Compiler implements Expr.Visitor, Stmt.Visitor {
             case STAR -> emit(Instruction.Multiply.INSTANCE);
             case SLASH -> emit(Instruction.Divide.INSTANCE);
             case LESS -> emit(Instruction.Less.INSTANCE);
-            case LESS_EQUAL -> {
-                emit(Instruction.Greater.INSTANCE);
-                emit(Instruction.Invert.INSTANCE);
-            }
+            case LESS_EQUAL -> emit(Instruction.LessEqual.INSTANCE);
             case GREATER -> emit(Instruction.Greater.INSTANCE);
-            case GREATER_EQUAL -> {
-                emit(Instruction.Less.INSTANCE);
-                emit(Instruction.Invert.INSTANCE);
-            }
+            case GREATER_EQUAL -> emit(Instruction.GreaterEqual.INSTANCE);
             case EQUAL_EQUAL -> emit(Instruction.Equal.INSTANCE);
             case NOT_EQUAL -> {
                 emit(Instruction.Equal.INSTANCE);
@@ -235,8 +272,9 @@ public class Compiler implements Expr.Visitor, Stmt.Visitor {
     @Override
     public void visitDeclaration(Stmt.@NotNull Declaration stmt) {
         if (uniqueVariable(stmt.name())) {
-            int slot = slots.computeIfAbsent(stmt.name().lexeme(), ignored -> slots.size());
             visit(stmt.value());
+            int slot = slots.size();
+            slots.put(stmt.name().lexeme(), slot);
             emit(new Instruction.Store(slot));
         }
     }
@@ -244,7 +282,7 @@ public class Compiler implements Expr.Visitor, Stmt.Visitor {
     @Override
     public void visitExport(Stmt.@NotNull Export stmt) {
         if (uniqueExport(stmt.name())) {
-            exports.put(stmt.name().lexeme(), packValue(stmt.value().value()));
+            exports.put(stmt.name().lexeme(), packValue(stmt.value()));
         }
     }
 
@@ -297,13 +335,16 @@ public class Compiler implements Expr.Visitor, Stmt.Visitor {
         instructions.add(instruction);
     }
 
-    private Value packValue(Object object) {
-        return switch (object) {
+    private Value packValue(Expr.Literal literal) {
+        return switch (literal.value()) {
             case Double d -> Value.number(d);
             case String s -> Value.literalRef(addLiteral(s));
-            case ParsedText text -> Value.textRef(addTextPart(text));
+            case ParsedText text -> {
+                checkPlaceholders(text.text(), literal.span());
+                yield Value.textRef(addTextPart(text));
+            }
             case null -> Value.nullValue();
-            default -> throw new IllegalArgumentException("Unknown literal type: " + object.getClass());
+            default -> throw new IllegalArgumentException("Unknown literal type: " + literal.value().getClass());
         };
     }
 
@@ -325,6 +366,9 @@ public class Compiler implements Expr.Visitor, Stmt.Visitor {
         return true;
     }
 
-    private record DoSite(int index, Token name) {
+    private record PendingBlock(Stmt.Block body, int slotCount) {
+    }
+
+    private record DoSite(int index, Stmt.Do call, int slotCount) {
     }
 }

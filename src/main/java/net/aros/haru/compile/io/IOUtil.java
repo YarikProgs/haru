@@ -44,9 +44,15 @@ public class IOUtil {
         return n;
     }
 
+    public static void writeLen(DataOutputStream dos, int length) throws IOException {
+        if (length < 0 || length > MAX_ARRAY_LENGTH)
+            throw new IOException("Length " + length + " outside allowed range 0.." + MAX_ARRAY_LENGTH);
+        dos.writeInt(length);
+    }
+
     public static void writeString(DataOutputStream dos, String string) throws IOException {
         byte[] bytes = string.getBytes(StandardCharsets.UTF_8);
-        dos.writeInt(bytes.length);
+        writeLen(dos, bytes.length);
         dos.write(bytes);
     }
 

@@ -15,8 +15,7 @@ import java.util.Map;
 
 public class ProgramIO {
     private static final byte[] MAGIC = {(byte) 0x89, 'H', 'A', 'R', 'U', 0x0D, 0x0A, 0x1A};
-    // Version 2 compiled logical expressions with unconditional evaluation of both sides.
-    private static final short FORMAT_VERSION = 3;
+    private static final short FORMAT_VERSION = 4;
 
     public static void exportFile(String source, @NotNull CompiledProgram program, OutputStream stream) throws IOException {
         DataOutputStream dos = new DataOutputStream(stream);
@@ -75,7 +74,7 @@ public class ProgramIO {
     }
 
     private static void writeLiterals(@NotNull DataOutputStream dos, String @NotNull [] literals) throws IOException {
-        dos.writeInt(literals.length);
+        IOUtil.writeLen(dos, literals.length);
         for (String literal : literals) {
             IOUtil.writeString(dos, literal);
         }
@@ -90,7 +89,7 @@ public class ProgramIO {
     }
 
     private static void writeExports(@NotNull DataOutputStream dos, @NotNull Map<String, Value> slots) throws IOException {
-        dos.writeInt(slots.size());
+        IOUtil.writeLen(dos, slots.size());
         for (Map.Entry<String, Value> entry : slots.entrySet()) {
             IOUtil.writeString(dos, entry.getKey());
             ValueIO.writeValue(dos, entry.getValue());
@@ -107,7 +106,7 @@ public class ProgramIO {
     }
 
     private static void writeSlots(@NotNull DataOutputStream dos, @NotNull Map<String, Integer> slots) throws IOException {
-        dos.writeInt(slots.size());
+        IOUtil.writeLen(dos, slots.size());
         for (Map.Entry<String, Integer> entry : slots.entrySet()) {
             IOUtil.writeString(dos, entry.getKey());
             dos.writeInt(entry.getValue());
